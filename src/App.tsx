@@ -28,6 +28,7 @@ import {
 import { DataTable, type ColumnDefinition } from "./components/DataTable";
 import { MetricCard } from "./components/MetricCard";
 import { SectionCard } from "./components/SectionCard";
+import { createDemoSnapshot } from "./lib/demoSnapshot";
 import { formatCurrency, formatDateTime, formatNumber, formatPercent } from "./lib/format";
 import type {
   AdSnapshot,
@@ -100,6 +101,13 @@ function App() {
 
   useEffect(() => {
     async function bootstrap() {
+      if (!window.googleAdsDesktop) {
+        setSnapshot(createDemoSnapshot("LAST_30_DAYS"));
+        setToast("Masaüstü köprüsü yüklenemedi. Demo veri ile açıldı.");
+        setLoading(false);
+        return;
+      }
+
       const [savedSettings, cachedSnapshot] = await Promise.all([
         window.googleAdsDesktop.getSettings(),
         window.googleAdsDesktop.getCachedSnapshot()
@@ -112,6 +120,7 @@ function App() {
     }
 
     bootstrap().catch((error) => {
+      setSnapshot(createDemoSnapshot("LAST_30_DAYS"));
       setToast(error instanceof Error ? error.message : "Uygulama açılırken hata oluştu.");
       setLoading(false);
     });
@@ -155,46 +164,83 @@ function App() {
   );
 
   async function handleSync() {
-    setSyncing(true);
-    const response = await window.googleAdsDesktop.syncDashboard({
-      dateRange,
-      settings
-    });
+    if (!window.googleAdsDesktop) {
+      setSnapshot(createDemoSnapshot(dateRange));
+      setToast("Masaüstü bağlantısı kurulamadı. Demo veri gösteriliyor.");
+      return;
+    }
 
-    setSnapshot(response.snapshot);
-    setSelectedAccountId("all");
-    setSyncing(false);
-    setToast(
-      response.ok
-        ? "Google Ads verileri güncellendi."
-        : response.error ?? "Canlı veri alınamadı, kayıtlı snapshot gösteriliyor."
-    );
+    setSyncing(true);
+    try {
+      const response = await window.googleAdsDesktop.syncDashboard({
+        dateRange,
+        settings
+      });
+
+      setSnapshot(response.snapshot);
+      setSelectedAccountId("all");
+      setToast(
+        response.ok
+          ? "Google Ads verileri güncellendi."
+          : response.error ?? "Canlı veri alınamadı, kayıtlı snapshot gösteriliyor."
+      );
+    } catch (error) {
+      setSnapshot(createDemoSnapshot(dateRange));
+      setToast(error instanceof Error ? error.message : "Senkronizasyon sırasında hata oluştu.");
+    } finally {
+      setSyncing(false);
+    }
   }
 
   async function handleSaveSettings(event: FormEvent) {
     event.preventDefault();
+    if (!window.googleAdsDesktop) {
+      setSettings(draftSettings);
+      setToast("Masaüstü köprüsü yok. Ayarlar sadece geçici olarak tutuldu.");
+      return;
+    }
+
     setSavingSettings(true);
-    const saved = await window.googleAdsDesktop.saveSettings(draftSettings);
-    setSettings(saved);
-    setSavingSettings(false);
-    setToast("API ayarları kaydedildi.");
+    try {
+      const saved = await window.googleAdsDesktop.saveSettings(draftSettings);
+      setSettings(saved);
+      setToast("API ayarları kaydedildi.");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Ayarlar kaydedilemedi.");
+    } finally {
+      setSavingSettings(false);
+    }
   }
 
   async function handleImportSnapshot() {
-    const imported = await window.googleAdsDesktop.importSnapshot();
-    if (imported) {
-      setSnapshot(imported);
-      setToast("JSON snapshot içe aktarıldı.");
+    if (!window.googleAdsDesktop) {
+      setSnapshot(createDemoSnapshot(dateRange));
+      setToast("Masaüstü köprüsü yok. Demo veri yüklendi.");
+      return;
+    }
+
+    try {
+      const imported = await window.googleAdsDesktop.importSnapshot();
+      if (imported) {
+        setSnapshot(imported);
+        setToast("JSON snapshot içe aktarıldı.");
+      }
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Snapshot içe aktarılamadı.");
     }
   }
 
   async function handleExportSnapshot() {
-    if (!snapshot) {
+    if (!snapshot || !window.googleAdsDesktop) {
       return;
     }
 
-    const exported = await window.googleAdsDesktop.exportSnapshot(snapshot);
-    setToast(exported ? "Snapshot dışarı aktarıldı." : "Dışa aktarma iptal edildi.");
+    try {
+      const exported = await window.googleAdsDesktop.exportSnapshot(snapshot);
+      setToast(exported ? "Snapshot dışarı aktarıldı." : "Dışa aktarma iptal edildi.");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Snapshot dışa aktarılamadı.");
+    }
   }
 
   const campaignColumns: ColumnDefinition<CampaignSnapshot>[] = [
